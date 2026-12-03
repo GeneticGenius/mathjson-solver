@@ -1035,3 +1035,44 @@ def test_nested_list_in_the_given_context_is_data_in_strict_mode():
     with pytest.raises(MathJSONException) as exc_info:
         solver(["Constants", ["x", context["r"][1]], "x"])
     assert isinstance(exc_info.value.e, MathJSONUnsupportedOperator)
+
+
+def test_concurrent_calls_do_not_share_their_context_lists():
+    import threading
+
+    solver = create_solver({}, strict=True)
+    row = ["plasma", 1]
+    failures = []
+    previous_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+
+    def with_context():
+        for _ in range(2000):
+            try:
+                result = solver(["Map", "r", ["Str"]], {"r": ["Array", row]})
+                if result != ["Array", "['plasma', 1]"]:
+                    failures.append(result)
+            except Exception as e:
+                failures.append(e)
+
+    def without_context():
+        # `row` is data only for the calls that give it in their context
+        for _ in range(2000):
+            try:
+                result = solver(["Constants", ["x", row], "x"])
+                failures.append(result)
+            except MathJSONException as e:
+                if not isinstance(e.e, MathJSONUnsupportedOperator):
+                    failures.append(e)
+            except Exception as e:
+                failures.append(e)
+
+    threads = [threading.Thread(target=t) for t in (with_context, without_context)]
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(previous_interval)
+    assert failures == []

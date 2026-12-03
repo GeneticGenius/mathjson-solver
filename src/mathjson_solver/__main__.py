@@ -6,10 +6,16 @@ import logging
 import math
 import operator
 import traceback
+from collections import ChainMap
+from contextvars import ContextVar
 from copy import deepcopy
 from statistics import median
+from types import MappingProxyType
 
 NoneType = type(None)
+
+# The lists of the context given to the solver call in progress, by id
+_call_lists = ContextVar("mathjson_call_lists", default=MappingProxyType({}))
 
 
 class MathJSONException(Exception):
@@ -308,9 +314,13 @@ def create_mathjson_solver(solver_parameters, strict=False):
 
     # Lists given as parameter values, at any depth, are data, not formulas.
     # Copies of the context keep them as they are, so they stay recognized.
+    # Never changed after this point, so calls in several threads can read it.
     data_lists = {}
     for value in solver_parameters.values():
         list_ids(value, data_lists)
+
+    def is_data_list(s):
+        return id(s) in data_lists or id(s) in _call_lists.get()
 
     def resolve_value(value, c):
         if strict and isinstance(value, str):
@@ -319,7 +329,10 @@ def create_mathjson_solver(solver_parameters, strict=False):
 
     def f(s, *args):
         if args:
-            c = deepcopy(args[0], dict(data_lists))
+            # The memo maps each data list to itself, so deepcopy keeps it.
+            # A ChainMap writes to its first dict only and costs nothing to
+            # build, where copying the data lists would cost their number.
+            c = deepcopy(args[0], ChainMap({}, _call_lists.get(), data_lists))
         else:
             c = {}
         #         c = deepcopy(kwargs.get("c", {}))
@@ -814,7 +827,7 @@ def create_mathjson_solver(solver_parameters, strict=False):
                 if (
                     strict
                     and isinstance(s[0], str)
-                    and id(s) not in data_lists
+                    and not is_data_list(s)
                 ):
                     raise MathJSONException(
                         MathJSONUnsupportedOperator(f"'{s[0]}' is not supported"),
@@ -836,20 +849,20 @@ def create_mathjson_solver(solver_parameters, strict=False):
             return s
 
     def solver(s, *args):
-        # The lists of a given context are data too, during this call only
+        # The lists of a given context are data too, during this call only.
+        # A context variable keeps them apart from the calls running at the
+        # same time in other threads or tasks.
         context_lists = {}
         if args and isinstance(args[0], dict):
             for value in args[0].values():
                 list_ids(value, context_lists)
-        added = context_lists.keys() - data_lists.keys()
-        data_lists.update((k, context_lists[k]) for k in added)
+        token = _call_lists.set(context_lists)
         try:
             return f(s, *args)
         except MathJSONUnresolvedParameter as e:
             raise MathJSONException(e, s, mathjson_construct="Parameter")
         finally:
-            for k in added:
-                del data_lists[k]
+            _call_lists.reset(token)
 
     return solver
 

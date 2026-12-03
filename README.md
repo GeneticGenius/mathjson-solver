@@ -69,7 +69,7 @@ In strict mode:
 * a parameter whose value is `None` is unresolved too;
 * string values of parameters are returned as is, not resolved again as names;
 * string literals must be written with `Str`: `["Str", "plasma"]` returns `"plasma"` without looking it up. Bare strings anywhere else (`Switch` cases, `In` arrays, `Strptime` formats, ...) are parameter names;
-* a formula whose operator is unknown raises a `MathJSONException` caused by `MathJSONUnsupportedOperator` (a `NotImplementedError`), instead of being returned unchanged. A list given as a parameter value is data, and is returned as is;
+* a formula whose operator is unknown raises a `MathJSONException` caused by `MathJSONUnsupportedOperator` (a `NotImplementedError`), instead of being returned unchanged. A list given as a parameter value is data, and is returned as is. Lists are read as data when the solver is created: a list added to the parameters afterwards is read as a formula, so create a new solver instead of changing the parameters of an existing one;
 * `If` and `Map` still catch a `MathJSONException` raised by a branch or an element, as they do in the default mode, except the calculation errors above, which they let through in both modes.
 
 
